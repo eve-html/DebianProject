@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16.4
+    container_name: postgres
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: 123123
+      POSTGRES_DB: testbase
+    volumes:
+      - database:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d testbase"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: always
+
+  init-db:
+    image: postgres:16.4
+    container_name: init-db
+    environment:
+      PGPASSWORD: 123123
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      psql -h postgres -U admin -d testbase
+      -c "CREATE TABLE IF NOT EXISTS users (
+            id SERIAL PRIMARY KEY,
+            name VARCHAR(255) NOT NULL DEFAULT 'Nikita'
+          );"
+      -c "INSERT INTO users (name) VALUES ('Nikita') ON CONFLICT DO NOTHING;"
+      -c "GRANT ALL ON SCHEMA public TO admin;"
+      -c "GRANT ALL PRIVILEGES ON TABLE users TO admin;"
+      -c "GRANT ALL PRIVILEGES ON SEQUENCE users_id_seq TO admin;"
+      -c "ALTER TABLE users OWNER TO admin;"
+      -c "ALTER SEQUENCE users_id_seq OWNER TO admin;"
+    networks:
+      - app-network
+    restart: "no"
+
+  server:
+    build: .
+    container_name: server
+    ports:
+      - "5000:5000"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=testbase
+      - DB_USER=admin
+      - DB_PASSWORD=123123
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: always
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  database:
